@@ -103,20 +103,26 @@ export const DatabaseService = {
         mode: 'snapshot' | 'live';
         snapshotData?: any;
         expiresAt?: string | null;
+        config?: { includeNotes?: boolean; hideInjuries?: boolean } | null;
     }) {
         const { data: userData } = await supabase.auth.getUser();
         if (!userData.user) throw new Error('User not authenticated');
 
+        const row: any = { // organisation_id filled by trg_set_org_on_insert
+            user_id: userData.user.id,
+            athlete_id: payload.athleteId,
+            athlete_name: payload.athleteName,
+            mode: payload.mode,
+            snapshot_data: payload.snapshotData ?? null,
+            expires_at: payload.expiresAt ?? null,
+        };
+        // `config` arrives with 20261202_live_athlete_share.sql — only send it when set
+        // so snapshot creation keeps working before that migration is applied.
+        if (payload.config) row.config = payload.config;
+
         const { data, error } = await supabase
             .from('athlete_share_sessions')
-            .insert(<any>{ // organisation_id filled by trg_set_org_on_insert
-                user_id: userData.user.id,
-                athlete_id: payload.athleteId,
-                athlete_name: payload.athleteName,
-                mode: payload.mode,
-                snapshot_data: payload.snapshotData ?? null,
-                expires_at: payload.expiresAt ?? null,
-            })
+            .insert(row)
             .select()
             .single();
         if (error) throw error;
@@ -139,6 +145,13 @@ export const DatabaseService = {
             .select('*')
             .eq('id', shareId)
             .maybeSingle();
+        if (error) throw error;
+        return data;
+    },
+
+    /** Live share: raw athlete data via the token-gated RPC (null = invalid/expired/not live). */
+    async fetchLiveAthleteDossier(shareId: string) {
+        const { data, error } = await (supabase as any).rpc('get_live_athlete_dossier', { p_share_id: shareId });
         if (error) throw error;
         return data;
     },

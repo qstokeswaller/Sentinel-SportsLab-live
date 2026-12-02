@@ -13,6 +13,7 @@
 
 import { RM_EXERCISE_MAP } from '../../utils/constants';
 import { byBodyPartToRegions } from '../../utils/plannedTonnage';
+import { injuryAreaLabel } from '../../utils/dossierData';
 
 export type DataPoint = { value: any; date: string | null };
 
@@ -50,7 +51,7 @@ export interface ResolveCtx {
     wellnessSorted: any[];
     /** Sorted performanceMetrics for this athlete, newest first */
     perfSorted: any[];
-    /** Athlete's open injury reports — `status !== 'resolved'`, newest first */
+    /** Athlete's open injury reports (injuryIsActive), newest first */
     activeInjuries: any[];
     /** All injury reports for this athlete (incl. resolved) sorted newest first */
     allInjuries: any[];
@@ -383,15 +384,19 @@ export const COLUMNS: ColumnDef[] = [
         renderHint: 'plain',
     },
     // Active Injury — formal injury record from the InjuryReport flow.
-    // SOURCE: `injury_reports` table, filtered to status !== 'resolved'.
+    // SOURCE: `injury_reports` table, filtered by injuryIsActive (not back to
+    // Full Training / not at RTP Phase 4).
     {
         key: 'activeInjury', label: 'Active Injury', group: 'Availability', defaultOn: true,
         supportsHistory: false, staleAfterDays: undefined,
         resolve: (ctx) => {
             const inj = ctx.activeInjuries[0];
             if (!inj) return { value: 'Clear', date: null };
-            // Build a short label like "Hamstring (Severe)" or just the body part
-            const part = inj.bodyPart || inj.body_part || inj.location || 'Injury';
+            // Build a short label like "Hamstrings (L) (Severe)" or just the body part.
+            // InjuryReport stores locations as areas[] — older/other shapes kept as fallbacks.
+            const part = (Array.isArray(inj.areas) && inj.areas.length > 0)
+                ? injuryAreaLabel(inj)
+                : (inj.bodyPart || inj.body_part || inj.location || 'Injury');
             const sev = inj.severityGrade || inj.severity_grade || inj.severity;
             const sevLabel = sev === 3 ? 'Severe' : sev === 2 ? 'Moderate' : sev === 1 ? 'Mild' : null;
             return { value: sevLabel ? `${part} (${sevLabel})` : part, date: inj.dateOfInjury || inj.date_of_injury || null };

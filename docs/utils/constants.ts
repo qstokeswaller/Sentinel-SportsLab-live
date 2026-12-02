@@ -313,7 +313,11 @@ export const ACWR_UTILS = {
                 const athleteWellness = (wellnessData || []).filter(w => w.athleteId === athleteId);
                 const latest = athleteWellness.length > 0 ? athleteWellness[athleteWellness.length - 1] : null;
                 if (latest) {
-                    if (latest.energy < 3) reasons.push({ severity: 'critical', category: 'Wellness', text: `Energy rated ${latest.energy}/10 — severe fatigue reported. Combined with load data, high injury risk.` });
+                    // Current daily form records FATIGUE (1–10, high = bad); legacy rows recorded ENERGY (low = bad).
+                    if (typeof latest.fatigue === 'number') {
+                        if (latest.fatigue >= 9) reasons.push({ severity: 'critical', category: 'Wellness', text: `Fatigue rated ${latest.fatigue}/10 — severe fatigue reported. Combined with load data, high injury risk.` });
+                        else if (latest.fatigue >= 7) reasons.push({ severity: 'warning', category: 'Wellness', text: `Fatigue rated ${latest.fatigue}/10 — above average. Recovery may be compromised.` });
+                    } else if (latest.energy < 3) reasons.push({ severity: 'critical', category: 'Wellness', text: `Energy rated ${latest.energy}/10 — severe fatigue reported. Combined with load data, high injury risk.` });
                     else if (latest.energy < 5) reasons.push({ severity: 'warning', category: 'Wellness', text: `Energy rated ${latest.energy}/10 — below average. Recovery may be compromised.` });
                     if (latest.sleep < 5) reasons.push({ severity: 'warning', category: 'Wellness', text: `Sleep rated ${latest.sleep}/10 — poor sleep impairs recovery and increases soft tissue injury risk.` });
                     if (latest.stress > 8) reasons.push({ severity: 'warning', category: 'Wellness', text: `Stress rated ${latest.stress}/10 — high psychosocial stress compounds physiological load.` });

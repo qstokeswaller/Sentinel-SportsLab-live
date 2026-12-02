@@ -159,7 +159,8 @@ export function computeComposite(
     const illnessSeverity = resp['illness_severity'];
 
     // Availability cap (cannot be "ready" if not available)
-    if (avail === 'unavailable_match' || avail === 'unavailable_training') {
+    // The forms (and the DB check constraint) write 'unavailable'; the two legacy values are kept for old rows.
+    if (avail === 'unavailable' || avail === 'unavailable_match' || avail === 'unavailable_training') {
         composite = Math.min(composite, 4.5);
     } else if (avail === 'modified') {
         composite = Math.min(composite, 7.5);

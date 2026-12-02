@@ -28,6 +28,7 @@ import BottomSheet from '../ui/BottomSheet';
 import { CustomSelect } from '../ui/CustomSelect';
 import { COLUMNS, ColumnDef, DEFAULT_VISIBLE_KEYS, findColumn, ResolveCtx, DataPoint } from './dataHubColumns';
 import { DataHubColumnsModal, ColumnsConfig } from './DataHubColumnsModal';
+import { injuryIsActive } from '../../utils/dossierData';
 import { DatabaseService } from '../../services/databaseService';
 import DatePicker from '../../components/ui/DatePicker';
 
@@ -253,8 +254,8 @@ export const DataHub: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
                 const pAll = (player.performanceMetrics || [])
                     .filter(m => beforeCutoff(m.date))
                     .sort((a, b) => sortDesc(a, b, 'date'));
-                // Active injuries — formal injury reports for this athlete, status != 'resolved'.
-                // Matches the existing pattern in App.tsx (`status !== 'resolved'`).
+                // Active injuries — formal injury reports for this athlete that aren't
+                // closed (injuryIsActive: not back to Full Training / not at RTP Phase 4).
                 const matchAthlete = (r: any) => r.athleteId === player.id || r.athlete_id === player.id;
                 const injuriesForAthlete = (injuryReports || [])
                     .filter(matchAthlete)
@@ -264,7 +265,7 @@ export const DataHub: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
                         { d: b.dateOfInjury || b.date_of_injury },
                         'd',
                     ));
-                const activeInjuries = injuriesForAthlete.filter(r => r.status !== 'resolved');
+                const activeInjuries = injuriesForAthlete.filter(injuryIsActive);
                 // Past-or-current scheduled sessions where this athlete was on the roster.
                 // Used by the "Session Load (planned)" column to surface the most recent
                 // session's planned intensity tag. We no longer filter on status==='Completed'
@@ -625,8 +626,11 @@ export const DataHub: React.FC<{ onBack?: () => void }> = ({ onBack }) => {
                 if (!start) return false;
                 if (dateMode === 'precise') return start === iso;
                 if (start > iso) return false;
-                if (r.status === 'resolved') {
-                    const end = day(r.resolvedDate || r.resolved_date || r.endDate || r.end_date);
+                if (!injuryIsActive(r)) {
+                    // Reports carry no explicit "closed on" date — the last update
+                    // (when the status was set to Full Training / RTP Phase 4) is the
+                    // closest record of when it closed. Explicit fields win if present.
+                    const end = day(r.resolvedDate || r.resolved_date || r.endDate || r.end_date || r.updatedAt || r.updated_at);
                     if (end && end <= iso) return false;
                 }
                 return true;

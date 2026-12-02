@@ -13,6 +13,10 @@ import {
 import { DatabaseService } from '../services/databaseService';
 import { useForceLightMode } from '../hooks/useForceLightMode';
 import { useDismissChartTooltips } from '../hooks/useDismissChartTooltips';
+import { fmtMetric } from '../utils/dossierData';
+import { DossierView } from '../components/dossier/DossierView';
+import type { DossierModel } from '../utils/dossierModel';
+import { buildLiveDossierModel } from '../utils/liveDossier';
 
 const fmtDate = (s: string | null | undefined) => {
     if (!s) return '—';
@@ -45,6 +49,114 @@ const Section: React.FC<{ icon?: any; title: string; trailing?: React.ReactNode;
 const EmptyHint: React.FC<{ text: string }> = ({ text }) => (
     <p className="text-xs text-slate-400 italic">{text}</p>
 );
+
+// ── v2: shared dossier (same DossierView as the app, always light) ─────────
+const SharedDossier: React.FC<{ model: DossierModel; mode?: string; updatedLabel?: string }> = ({ model, mode, updatedLabel }) => {
+    const ath = model.athlete;
+    const initials = (ath.name || '?').split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
+    const avatar = ath.image_url
+        ? <img src={ath.image_url} alt={ath.name} className="w-20 h-20 rounded-full object-cover border border-slate-200" />
+        : <div className="w-20 h-20 rounded-full bg-indigo-600 text-white flex items-center justify-center text-xl font-bold">{initials}</div>;
+    const notesCard = (ath.goals || ath.notes) ? (
+        <section className="bg-white border border-slate-200 rounded-xl shadow-sm">
+            <header className="flex items-center gap-2 px-4 sm:px-5 py-3 border-b border-slate-100">
+                <BadgeCheckIcon size={14} className="text-indigo-500" />
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-700">Notes & Goals</h3>
+            </header>
+            <div className="p-4 sm:p-5 grid sm:grid-cols-2 gap-4">
+                {ath.goals && <div><div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Goals</div><p className="text-sm text-slate-700 whitespace-pre-wrap">{ath.goals}</p></div>}
+                {ath.notes && <div><div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Notes</div><p className="text-sm text-slate-700 whitespace-pre-wrap">{ath.notes}</p></div>}
+            </div>
+        </section>
+    ) : null;
+    return (
+        <div className="min-h-screen bg-slate-50 text-slate-900">
+            <div className="max-w-6xl mx-auto px-4 py-6 space-y-4">
+                <div className="flex items-center justify-between gap-3 pb-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <img src="/images/sentinel-sportslab-logo.png" alt="Sentinel SportsLab" className="h-11 w-auto select-none" />
+                        <span className="text-sm font-semibold text-slate-800 hidden sm:inline">Sentinel SportsLab</span>
+                        <span className="text-[10px] uppercase tracking-wide text-slate-400 ml-1">Shared Dossier</span>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-[10px] text-slate-400">
+                            {updatedLabel ?? `${mode === 'live' ? 'Live' : 'Snapshot'} · ${fmtDate(model.generatedAt)}`}
+                        </span>
+                        <button
+                            onClick={() => window.print()}
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-[10px] font-semibold transition-all print:hidden"
+                        >
+                            <PrinterIcon size={12} /> Download PDF
+                        </button>
+                    </div>
+                </div>
+                <DossierView model={model} dark={false} avatar={avatar} notesCard={notesCard} />
+                <p className="text-center text-[10px] text-slate-400 pt-2">Shared via Sentinel SportsLab · read-only view</p>
+            </div>
+        </div>
+    );
+};
+
+// ── Live: re-fetch raw data via the token-gated RPC and rebuild the model ──
+const LIVE_REFRESH_MS = 5 * 60 * 1000;
+
+const LiveSharedDossier: React.FC<{ shareId: string; onInvalid: () => void }> = ({ shareId, onInvalid }) => {
+    const [model, setModel] = useState<DossierModel | null>(null);
+    const [fetchedAt, setFetchedAt] = useState<Date | null>(null);
+    const [failed, setFailed] = useState(false);
+    const [, tick] = useState(0);
+
+    useEffect(() => {
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const payload = await DatabaseService.fetchLiveAthleteDossier(shareId);
+                if (cancelled) return;
+                if (!payload) { onInvalid(); return; }
+                setModel(buildLiveDossierModel(payload));
+                setFetchedAt(new Date());
+                setFailed(false);
+            } catch (e) {
+                console.error('Live dossier load failed:', e);
+                if (!cancelled) setFailed(true);
+            }
+        };
+        load();
+        const interval = window.setInterval(load, LIVE_REFRESH_MS);
+        const onVisible = () => { if (document.visibilityState === 'visible') load(); };
+        document.addEventListener('visibilitychange', onVisible);
+        const clock = window.setInterval(() => tick(n => n + 1), 60 * 1000); // keeps "updated N min ago" current
+        return () => {
+            cancelled = true;
+            window.clearInterval(interval);
+            window.clearInterval(clock);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [shareId]);
+
+    if (!model) {
+        return (
+            <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
+                {failed ? (
+                    <div className="max-w-md text-center bg-white border border-slate-200 rounded-xl p-8">
+                        <AlertTriangleIcon size={20} className="text-rose-500 mx-auto mb-3" />
+                        <h2 className="text-base font-semibold text-slate-800">Couldn't load the latest data</h2>
+                        <p className="text-sm text-slate-500 mt-2">Check your connection and refresh the page.</p>
+                    </div>
+                ) : (
+                    <div className="text-center">
+                        <div className="w-6 h-6 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        <p className="text-xs text-slate-500 uppercase tracking-widest">Loading latest data</p>
+                    </div>
+                )}
+            </div>
+        );
+    }
+
+    const mins = fetchedAt ? Math.floor((Date.now() - fetchedAt.getTime()) / 60000) : 0;
+    const label = `Live · updated ${mins < 1 ? 'just now' : `${mins} min ago`}${failed ? ' · reconnecting…' : ''}`;
+    return <SharedDossier model={model} mode="live" updatedLabel={label} />;
+};
 
 const PublicAthleteSharePage: React.FC = () => {
     useForceLightMode();
@@ -103,6 +215,16 @@ const PublicAthleteSharePage: React.FC = () => {
                 </div>
             </div>
         );
+    }
+
+    // Live links carry no snapshot — the latest data is loaded on every open.
+    if (share.mode === 'live') {
+        return <LiveSharedDossier shareId={share.id} onInvalid={() => { setShare(null); setError('not_found'); }} />;
+    }
+
+    // v2+ snapshots carry the full dossier model — render the same view as the app.
+    if (share.snapshot_data?.v === 2) {
+        return <SharedDossier model={share.snapshot_data as DossierModel} mode={share.mode} />;
     }
 
     const data = share.snapshot_data || {};
@@ -303,7 +425,7 @@ const PublicAthleteSharePage: React.FC = () => {
                                                         return d ? fmtDate(d) : label;
                                                     }} />
                                                     <Line type="monotone" dataKey="fatigue" stroke="#ef4444" strokeWidth={1.5} dot={false} name="Fatigue" />
-                                                    <Line type="monotone" dataKey="sleep" stroke="#0ea5e9" strokeWidth={1.5} dot={false} name="Sleep" />
+                                                    <Line type="monotone" dataKey="sleep" stroke="#0ea5e9" strokeWidth={1.5} dot={false} name="Sleep Quality" />
                                                     <Line type="monotone" dataKey="stress" stroke="#f59e0b" strokeWidth={1.5} dot={false} name="Stress" />
                                                     <Line type="monotone" dataKey="soreness" stroke="#a855f7" strokeWidth={1.5} dot={false} name="Soreness" />
                                                 </LineChart>
@@ -317,8 +439,8 @@ const PublicAthleteSharePage: React.FC = () => {
                                     <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Latest Responses</div>
                                     {wellness.latest.fields.slice(0, 8).map((f: any) => (
                                         <div key={f.key} className="flex items-center justify-between px-3 py-1.5 rounded-lg border bg-slate-50 border-slate-200 dark:border-[#243A58]">
-                                            <span className="text-[11px] font-medium capitalize text-slate-700">{f.key.replace(/_/g, ' ')}</span>
-                                            <span className="text-sm font-bold text-slate-800">{f.value}<span className="text-[9px] opacity-60">/10</span></span>
+                                            <span className="text-[11px] font-medium capitalize text-slate-700">{f.label || f.key.replace(/_/g, ' ')}</span>
+                                            <span className="text-sm font-bold text-slate-800">{f.value}{(f.unit ?? '/10') && <span className="text-[9px] opacity-60">{f.unit ?? '/10'}</span>}</span>
                                         </div>
                                     ))}
                                 </div>
@@ -383,16 +505,21 @@ const PublicAthleteSharePage: React.FC = () => {
                             {testing.map((t: any) => (
                                 <div key={t.type} className="bg-slate-50 border border-slate-100 dark:border-[#243A58] rounded-lg p-4">
                                     <div className="flex items-start justify-between mb-2">
-                                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 capitalize truncate">{t.type.replace(/_/g, ' ')}</div>
-                                        {t.delta != null && (
-                                            <span className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${t.isBetter ? 'text-emerald-600' : 'text-rose-600'}`}>
-                                                {t.isBetter ? <TrendingUpIcon size={11} /> : <TrendingDownIcon size={11} />}
-                                                {Math.abs(Number(t.delta)).toFixed(1)}
+                                        <div className="min-w-0">
+                                            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 capitalize truncate">{t.label || t.type.replace(/_/g, ' ')}</div>
+                                            {t.metricLabel && t.metricLabel !== t.label && (
+                                                <div className="text-[10px] text-slate-400 truncate">{t.metricLabel}</div>
+                                            )}
+                                        </div>
+                                        {t.delta != null && Number(t.delta) !== 0 && (
+                                            <span className={`inline-flex items-center gap-0.5 text-[10px] font-semibold shrink-0 ${t.isBetter == null ? 'text-slate-500' : t.isBetter ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                                {Number(t.delta) > 0 ? <TrendingUpIcon size={11} /> : <TrendingDownIcon size={11} />}
+                                                {Number(t.delta) > 0 ? '+' : '−'}{fmtMetric(Math.abs(Number(t.delta)), t.latest?.unit)}
                                             </span>
                                         )}
                                     </div>
                                     <div className="text-2xl font-bold text-slate-800">
-                                        {t.latest?.value != null ? Number(t.latest.value).toFixed(1) : '—'}
+                                        {fmtMetric(t.latest?.value, t.latest?.unit)}
                                         <span className="text-xs font-medium text-slate-400 ml-1">{t.latest?.unit || ''}</span>
                                     </div>
                                     <div className="text-[10px] text-slate-400 mt-0.5">{fmtDate(t.latest?.date)} · {t.count} record{t.count !== 1 ? 's' : ''}</div>

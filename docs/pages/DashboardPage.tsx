@@ -28,7 +28,7 @@ import { useIsMobile } from '../hooks/useIsMobile';
 
 export const DashboardPage = () => {
     const {
-        teams, scheduledSessions, setScheduledSessions, wellnessData, wellnessResponses, bodyHeatmapData, isLoading,
+        teams, scheduledSessions, setScheduledSessions, wellnessCheckins, wellnessResponses, bodyHeatmapData, isLoading,
         dashboardFilterTarget, setDashboardFilterTarget,
         calendarFilterCategory, setCalendarFilterCategory,
         calendarFilterTeamId, setCalendarFilterTeamId,
@@ -1066,7 +1066,7 @@ export const DashboardPage = () => {
                         isOpen={isInterventionModalOpen}
                         onClose={() => { setIsInterventionModalOpen(false); setSelectedInterventionAthlete(null); }}
                         loadRecords={loadRecords || []}
-                        wellnessData={wellnessData || []}
+                        wellnessData={wellnessCheckins || []}
                         acwrOptions={selectedInterventionAthlete ? getAthleteAcwrOptions(selectedInterventionAthlete.id) : {}}
                     />
                     {/* (Complete Session popover removed — plan-time tonnage tracking replaces it.) */}

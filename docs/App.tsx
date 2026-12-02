@@ -65,6 +65,7 @@ import {
     Info as InfoIcon,
 } from 'lucide-react';
 import { ACWR_METRIC_TYPES } from './utils/constants';
+import { injuryIsActive } from './utils/dossierData';
 import { useAuth } from './context/AuthContext';
 import DatePicker from './components/ui/DatePicker';
 
@@ -1359,7 +1360,7 @@ const SessionModal = () => {
 const AthleteProfileModal = () => {
     const {
         viewingPlayer, setViewingPlayer, teams,
-        loadRecords, wellnessData, injuryReports, acwrSettings,
+        loadRecords, wellnessCheckins, injuryReports, acwrSettings,
         calculateACWR, getAthleteAcwrOptions,
     } = useAppState();
     if (!viewingPlayer) return null;
@@ -1386,14 +1387,14 @@ const AthleteProfileModal = () => {
     }
 
     // Latest wellness (flexible — shows whatever fields the response has)
-    const latestWellness = [...(wellnessData || [])].filter(d =>
+    const latestWellness = [...(wellnessCheckins || [])].filter(d =>
         d.athleteId === p.id || d.athlete_id === p.id
     ).sort((a, b) => new Date(b.date || b.session_date || 0).getTime() - new Date(a.date || a.session_date || 0).getTime())[0];
     const wellnessFields = latestWellness?.responses ? Object.entries(latestWellness.responses).filter(([k, v]) => typeof v === 'number') : [];
 
     // Injuries (current)
     const currentInjuries = (injuryReports || []).filter(r =>
-        (r.athleteId === p.id || r.athlete_id === p.id) && r.status !== 'resolved'
+        (r.athleteId === p.id || r.athlete_id === p.id) && injuryIsActive(r)
     );
 
     // Performance metrics (latest per test type — fully flexible)

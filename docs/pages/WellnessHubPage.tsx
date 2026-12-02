@@ -42,7 +42,7 @@ const getInitials = (name: string) => name?.split(' ').map(n => n[0]).join('').s
 
 // ── ACWR Monitoring Hub ─────────────────────────────────────────────────
 const ACWRMonitoringHub: React.FC = () => {
-    const { teams, loadRecords, setLoadRecords, wellnessData, bodyHeatmapData, acwrSettings, acwrExclusions, setAcwrExclusions, acwrRecalcAnchors, setAcwrRecalcAnchors, showToast, isLoading } = useAppState();
+    const { teams, loadRecords, setLoadRecords, wellnessCheckins, bodyHeatmapData, acwrSettings, acwrExclusions, setAcwrExclusions, acwrRecalcAnchors, setAcwrRecalcAnchors, showToast, isLoading } = useAppState();
     const [selectedTeamId, setSelectedTeamId] = useState<string>('');
     const [acwrView, setAcwrView] = useState<'roster' | 'log' | 'athlete' | 'history' | 'full_table'>('roster');
     const [reportOpen, setReportOpen] = useState<null | 'squad_summary' | 'at_risk' | 'risk_report'>(null);
@@ -338,7 +338,7 @@ const ACWRMonitoringHub: React.FC = () => {
             const status = excluded
                 ? { label: 'Excluded', color: 'text-slate-400 dark:text-[#CBD5E1]', bg: 'bg-slate-100 dark:bg-[#1A2D48]', status: 'excluded' }
                 : ACWR_UTILS.getRatioStatus(acwrResult.ratio);
-            const reasons = excluded ? [] : ACWR_UTILS.getAthleteRiskReasoning(acwrResult, wellnessData, loadRecords, player.id);
+            const reasons = excluded ? [] : ACWR_UTILS.getAthleteRiskReasoning(acwrResult, wellnessCheckins, loadRecords, player.id);
 
             let score = 0;
             let flags: string[] = [];
@@ -352,9 +352,13 @@ const ACWRMonitoringHub: React.FC = () => {
                 else if (acwrResult.ratio >= 0.8 && acwrResult.ratio <= 1.3 && acwrResult.ratio > 0) { flags.push('ACWR Normal'); }
                 else if (acwrResult.ratio < 0.8 && acwrResult.ratio > 0) { score += 10; flags.push('Underexposed'); }
 
-                const lastWellness = (wellnessData || []).filter(d => d.athleteId === player.id).slice(-1)[0];
+                const lastWellness = (wellnessCheckins || []).filter(d => d.athleteId === player.id).slice(-1)[0];
                 if (lastWellness) {
-                    if (lastWellness.energy < 3) { score += 40; flags.push('Severe Fatigue'); }
+                    // Daily form records fatigue (high = bad); legacy rows recorded energy (low = bad)
+                    if (typeof lastWellness.fatigue === 'number') {
+                        if (lastWellness.fatigue >= 9) { score += 40; flags.push('Severe Fatigue'); }
+                        else if (lastWellness.fatigue >= 7) { score += 20; flags.push('High Fatigue'); }
+                    } else if (lastWellness.energy < 3) { score += 40; flags.push('Severe Fatigue'); }
                     else if (lastWellness.energy < 5) { score += 20; flags.push('Low Energy'); }
                     if (lastWellness.stress > 8) { score += 30; flags.push('High Stress'); }
                     if (lastWellness.sleep < 5) { score += 25; flags.push('Poor Sleep'); }
@@ -419,7 +423,7 @@ const ACWRMonitoringHub: React.FC = () => {
             if (dB !== dA) return dB.localeCompare(dA);
             return b.ratio - a.ratio;
         });
-    }, [uniquePlayers, viewFilteredRecords, viewDate, loadRecords, wellnessData, bodyHeatmapData, acwrSettings, acwrExclusions, acwrRecalcAnchors, selectedTeam, teamMetricType]);
+    }, [uniquePlayers, viewFilteredRecords, viewDate, loadRecords, wellnessCheckins, bodyHeatmapData, acwrSettings, acwrExclusions, acwrRecalcAnchors, selectedTeam, teamMetricType]);
 
     // ACWR trendline — team average or individual client EWMA
     const teamTrendline = useMemo(() => {
@@ -1991,7 +1995,7 @@ const ACWRMonitoringHub: React.FC = () => {
                 isOpen={isInterventionOpen}
                 onClose={() => { setIsInterventionOpen(false); setInterventionAthlete(null); }}
                 loadRecords={loadRecords || []}
-                wellnessData={wellnessData || []}
+                wellnessData={wellnessCheckins || []}
                 acwrOptions={interventionAthlete?.settings || {}}
             />
 

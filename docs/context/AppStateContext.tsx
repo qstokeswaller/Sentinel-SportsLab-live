@@ -27,7 +27,7 @@ import {
     MOCK_HEATMAP_DATA,
     MOCK_HABIT_DATA,
     MOCK_VOLUME_DATA,
-    MOCK_INJURY_REPORTS
+    // MOCK_INJURY_REPORTS no longer used as a fallback — an org with no injuries must show none
 } from '../utils/mocks';
 
 export const AppStateContext = createContext<any>(null);
@@ -702,6 +702,36 @@ export const AppStateProvider = ({ children }: { children: React.ReactNode }) =>
     ];
 
     const [wellnessData, setWellnessData] = useState([]);
+
+    // Unified wellness check-ins for risk/flag consumers. `wellnessData` is a
+    // legacy user_data blob nothing writes to anymore; real check-ins live in
+    // `wellness_responses` (FIFA daily form). Each response is adapted to also
+    // expose the flat fields older consumers read (fatigue/sleep/stress/soreness),
+    // keeping legacy rows as-is. Sorted oldest → newest (consumers take the last).
+    // Read-only derived value — never persisted.
+    const wellnessCheckins = useMemo(() => {
+        const adapted = (wellnessResponses || [])
+            .filter((r: any) => r.tier !== 'weekly')
+            .map((r: any) => {
+                const resp = r.responses || {};
+                const num = (k: string) => (typeof resp[k] === 'number' ? resp[k] : undefined);
+                return {
+                    ...r,
+                    athleteId: r.athlete_id,
+                    date: r.session_date,
+                    fatigue: num('fatigue'),
+                    soreness: num('soreness'),
+                    stress: num('stress'),
+                    sleep: num('sleep_quality'),
+                    mood: num('mood'),
+                    sleep_hours: num('sleep_hours'),
+                    _source: 'wellness_responses',
+                };
+            });
+        return [...(wellnessData || []), ...adapted].sort((a: any, b: any) =>
+            String(a.date || a.session_date || '').localeCompare(String(b.date || b.session_date || '')) ||
+            String(a.submitted_at || '').localeCompare(String(b.submitted_at || '')));
+    }, [wellnessData, wellnessResponses]);
 
     useEffect(() => {
         if (!isLoading && dataLoadedRef.current)
@@ -1503,7 +1533,7 @@ export const AppStateProvider = ({ children }: { children: React.ReactNode }) =>
                 }))));
             } else {
                 const loadedInjuryReports = await StorageService.getInjuryReports();
-                setInjuryReports(prev => (prev && prev.length ? prev : (loadedInjuryReports?.length ? loadedInjuryReports : MOCK_INJURY_REPORTS)));
+                setInjuryReports(prev => (prev && prev.length ? prev : (loadedInjuryReports?.length ? loadedInjuryReports : [])));
             }
 
             setWellnessTemplates(prev => (prev && prev.length ? prev : (dbWellnessTemplates || [])));
@@ -2140,6 +2170,7 @@ export const AppStateProvider = ({ children }: { children: React.ReactNode }) =>
         modules,
         wellnessData,
         setWellnessData,
+        wellnessCheckins,
         evaluationData,
         setEvaluationData,
         evaluationForm,

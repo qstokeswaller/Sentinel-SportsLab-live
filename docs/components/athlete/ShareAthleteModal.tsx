@@ -11,10 +11,12 @@ interface Props {
     isOpen: boolean;
     onClose: () => void;
     athlete: { id: string; name: string };
-    buildSnapshot: () => any; // called when generating a new snapshot share
+    /** Called when generating a SNAPSHOT share — returns the frozen dossier model. */
+    buildSnapshot: (opts: { includeNotes: boolean; hideInjuries: boolean }) => any;
 }
 
 type Expiry = 'never' | '7d' | '30d';
+type Mode = 'snapshot' | 'live';
 
 const computeExpiryISO = (e: Expiry): string | null => {
     if (e === 'never') return null;
@@ -28,6 +30,9 @@ export const ShareAthleteModal: React.FC<Props> = ({ isOpen, onClose, athlete, b
     const [loading, setLoading] = useState(false);
     const [creating, setCreating] = useState(false);
     const [expiry, setExpiry] = useState<Expiry>('30d');
+    const [mode, setMode] = useState<Mode>('live');
+    const [includeNotes, setIncludeNotes] = useState(false);
+    const [hideInjuries, setHideInjuries] = useState(false);
     const [copiedId, setCopiedId] = useState<string | null>(null);
     const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
 
@@ -56,13 +61,16 @@ export const ShareAthleteModal: React.FC<Props> = ({ isOpen, onClose, athlete, b
         if (!athlete?.id) return;
         setCreating(true);
         try {
-            const snapshot = buildSnapshot();
+            const opts = { includeNotes, hideInjuries };
+            // Live links store no data — the public page loads the latest via a
+            // token-gated RPC that applies `config` (notes / injuries) server-side.
             const created = await DatabaseService.createAthleteShare({
                 athleteId: athlete.id,
                 athleteName: athlete.name,
-                mode: 'snapshot',
-                snapshotData: snapshot,
+                mode,
+                snapshotData: mode === 'snapshot' ? buildSnapshot(opts) : null,
                 expiresAt: computeExpiryISO(expiry),
+                config: mode === 'live' || includeNotes || hideInjuries ? opts : null,
             });
             await refresh();
             // Auto-copy the new link
@@ -144,24 +152,52 @@ export const ShareAthleteModal: React.FC<Props> = ({ isOpen, onClose, athlete, b
                     <div className="p-5 border-b border-slate-100 dark:border-[#1A2D48]">
                         <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-[#CBD5E1] mb-3">Create Share Link</div>
 
-                        {/* Mode picker — snapshot only for v1 */}
+                        {/* Mode picker */}
                         <div className="mb-4">
                             <label className="block text-xs font-medium text-slate-600 dark:text-[#CBD5E1] mb-1.5">Mode</label>
                             <div className="grid grid-cols-2 gap-2">
-                                <button
-                                    className="px-3 py-2 rounded-lg border-2 border-indigo-500 bg-indigo-50 dark:bg-indigo-600/15 text-left"
-                                >
-                                    <div className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">Snapshot</div>
-                                    <div className="text-[10px] text-indigo-600/80 dark:text-indigo-300/70 mt-0.5">Freezes data at share-time</div>
-                                </button>
-                                <button
-                                    disabled
-                                    title="Coming soon"
-                                    className="px-3 py-2 rounded-lg border border-slate-200 dark:border-[#243A58] bg-slate-50 dark:bg-[#0F1C30] text-left opacity-60 cursor-not-allowed"
-                                >
-                                    <div className="text-xs font-semibold text-slate-500 dark:text-[#CBD5E1]">Live</div>
-                                    <div className="text-[10px] text-slate-400 dark:text-[#94A3B8] mt-0.5">Always shows latest · soon</div>
-                                </button>
+                                {([
+                                    { id: 'live', title: 'Live', sub: 'Always shows the latest data' },
+                                    { id: 'snapshot', title: 'Snapshot', sub: 'Freezes data at share-time' },
+                                ] as { id: Mode; title: string; sub: string }[]).map(o => (
+                                    <button
+                                        key={o.id}
+                                        onClick={() => setMode(o.id)}
+                                        className={`px-3 py-2 rounded-lg text-left transition-colors ${
+                                            mode === o.id
+                                                ? 'border-2 border-indigo-500 bg-indigo-50 dark:bg-indigo-600/15'
+                                                : 'border border-slate-200 dark:border-[#243A58] hover:bg-slate-50 dark:hover:bg-[#1A2D48]'
+                                        }`}
+                                    >
+                                        <div className={`text-xs font-semibold ${mode === o.id ? 'text-indigo-700 dark:text-indigo-300' : 'text-slate-600 dark:text-[#CBD5E1]'}`}>{o.title}</div>
+                                        <div className={`text-[10px] mt-0.5 ${mode === o.id ? 'text-indigo-600/80 dark:text-indigo-300/70' : 'text-slate-400 dark:text-[#94A3B8]'}`}>{o.sub}</div>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Privacy */}
+                        <div className="mb-4">
+                            <label className="block text-xs font-medium text-slate-600 dark:text-[#CBD5E1] mb-1.5">Include</label>
+                            <div className="space-y-1.5">
+                                {([
+                                    { on: includeNotes, set: setIncludeNotes, label: 'Coach notes', sub: 'Profile notes and injury notes' },
+                                    { on: !hideInjuries, set: (v: boolean) => setHideInjuries(!v), label: 'Injuries', sub: 'Active injuries, history and reported injury concerns' },
+                                ]).map(o => (
+                                    <button
+                                        key={o.label}
+                                        onClick={() => o.set(!o.on)}
+                                        className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-slate-200 dark:border-[#243A58] hover:bg-slate-50 dark:hover:bg-[#1A2D48] text-left transition-colors"
+                                    >
+                                        <div>
+                                            <div className="text-xs font-medium text-slate-700 dark:text-[#E2E8F0]">{o.label}</div>
+                                            <div className="text-[10px] text-slate-400 dark:text-[#94A3B8]">{o.sub}</div>
+                                        </div>
+                                        <span className={`relative w-8 h-[18px] rounded-full shrink-0 transition-colors ${o.on ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-[#243A58]'}`}>
+                                            <span className={`absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-all ${o.on ? 'left-[16px]' : 'left-0.5'}`} />
+                                        </span>
+                                    </button>
+                                ))}
                             </div>
                         </div>
 
@@ -196,7 +232,7 @@ export const ShareAthleteModal: React.FC<Props> = ({ isOpen, onClose, athlete, b
 
                         <p className="mt-3 text-[10px] text-slate-400 dark:text-[#94A3B8] flex items-start gap-1.5">
                             <InfoIcon size={11} className="shrink-0 mt-0.5" />
-                            <span>Anyone with the link can view this athlete's dossier without logging in. Revoke a link any time below.</span>
+                            <span>Anyone with the link can view this athlete's dossier without logging in. {mode === 'live' ? 'Live links update automatically — no need to re-share.' : 'Snapshots never change after creation.'} Revoke a link any time below.</span>
                         </p>
                     </div>
 
