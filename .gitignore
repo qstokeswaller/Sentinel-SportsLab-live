@@ -41,3 +41,6 @@ temp_analysis/
 # Supabase local dev
 supabase/.branches/
 supabase/.temp/
+
+# Vite dep cache
+.vite/
